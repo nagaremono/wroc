@@ -4,23 +4,25 @@ use std::{
     fs::{self},
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
-    path::{self, Path, PathBuf},
+    path::{self, PathBuf},
+    thread,
+    time::Duration,
 };
 
-trait RouteHandler {
-    fn handle(req: &Request) -> Response;
-}
+use wroc::ThreadPool;
 
 #[derive(Debug)]
 enum StaticContent {
     Index,
     NotFound,
+    Sleep,
 }
 
 const PORT: &str = "6969";
 const OK_200: &str = "200 OK";
 const PROTOCOL: &str = "HTTP/1.1";
 const STATIC_DIR: &str = "static";
+const THREAD_POOL_COUNT: usize = 4;
 
 #[derive(Debug)]
 struct Headers(HashMap<String, String>);
@@ -157,11 +159,11 @@ impl Status {
 fn main() {
     let listener = TcpListener::bind(format!("127.0.0.1:{PORT}"))
         .unwrap_or_else(|_| panic!("unable to bind listener to port: {PORT}"));
+    let pool = ThreadPool::new(THREAD_POOL_COUNT);
 
     for stream in listener.incoming() {
         let stream = stream.expect("connection failure");
-
-        handle_connection(stream);
+        pool.execute(|| handle_connection(stream));
     }
 }
 
@@ -169,6 +171,7 @@ fn handle_connection(mut stream: TcpStream) {
     let request = Request::from_stream(&stream);
     let response = match request.path.as_str() {
         "/" => IndexHandler::handle(&request),
+        "/sleep" => SleepHandler::handle(&request),
         _ => NotFoundHandler::handle(&request),
     };
 
@@ -197,6 +200,7 @@ fn get_static_content(kind: StaticContent) -> String {
     let filepath = match kind {
         StaticContent::Index => PathBuf::from("index.html"),
         StaticContent::NotFound => PathBuf::from("not-found.html"),
+        StaticContent::Sleep => PathBuf::from("after-sleep.html"),
     };
 
     let filepath =
@@ -204,6 +208,10 @@ fn get_static_content(kind: StaticContent) -> String {
     let filepath_str = filepath.to_str().expect("path construction failed");
 
     fs::read_to_string(filepath_str).expect("index.html template file failed to open")
+}
+
+trait RouteHandler {
+    fn handle(req: &Request) -> Response;
 }
 
 struct IndexHandler;
@@ -228,6 +236,24 @@ struct NotFoundHandler;
 impl RouteHandler for NotFoundHandler {
     fn handle(_req: &Request) -> Response {
         let content = get_static_content(StaticContent::NotFound);
+        let content_length = content.len();
+
+        let mut headers = Headers::new();
+        headers.insert(String::from("Content-Length"), content_length.to_string());
+        headers.insert(
+            String::from("Content-Type"),
+            String::from("text/html; charset=utf-8"),
+        );
+        Response::new(Status::Ok, headers, content)
+    }
+}
+
+struct SleepHandler;
+
+impl RouteHandler for SleepHandler {
+    fn handle(req: &Request) -> Response {
+        thread::sleep(Duration::from_secs(3));
+        let content = get_static_content(StaticContent::Sleep);
         let content_length = content.len();
 
         let mut headers = Headers::new();
