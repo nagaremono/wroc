@@ -4,7 +4,7 @@ use std::{
     fs::{self},
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
-    path,
+    path::{self, Path, PathBuf},
 };
 
 trait RouteHandler {
@@ -20,6 +20,7 @@ enum StaticContent {
 const PORT: &str = "6969";
 const OK_200: &str = "200 OK";
 const PROTOCOL: &str = "HTTP/1.1";
+const STATIC_DIR: &str = "static";
 
 #[derive(Debug)]
 struct Headers(HashMap<String, String>);
@@ -193,17 +194,16 @@ fn _write_success(mut stream: TcpStream) -> Result<(), Box<dyn Error>> {
 }
 
 fn get_static_content(kind: StaticContent) -> String {
-    let filename = match kind {
-        StaticContent::Index => "index.html",
-        StaticContent::NotFound => "not-found.html",
+    let filepath = match kind {
+        StaticContent::Index => PathBuf::from("index.html"),
+        StaticContent::NotFound => PathBuf::from("not-found.html"),
     };
 
-    let filepath = path::absolute(filename).unwrap();
-    let filepath = filepath.to_str().unwrap();
+    let filepath =
+        path::absolute(PathBuf::from(STATIC_DIR).join(filepath)).expect("path construction failed");
+    let filepath_str = filepath.to_str().expect("path construction failed");
 
-    let _ = dbg!(filepath);
-
-    fs::read_to_string(filepath).expect("index.html template file failed to open")
+    fs::read_to_string(filepath_str).expect("index.html template file failed to open")
 }
 
 struct IndexHandler;
