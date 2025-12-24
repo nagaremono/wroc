@@ -1,9 +1,16 @@
 use std::{
+    collections::HashMap,
     error::Error,
-    net::TcpListener,
+    io::{BufRead, BufReader},
+    net::{TcpListener, TcpStream},
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
 };
+
+const OK_200: &str = "200 OK";
+const PROTOCOL: &str = "HTTP/1.1";
+
+pub mod handler;
 
 pub trait Handler {
     fn handle(&self, conn: Connection);
@@ -135,5 +142,133 @@ impl Drop for ThreadPool {
                     .expect("failed to join worker back to main thread");
             }
         }
+    }
+}
+
+#[derive(Debug)]
+pub struct Headers(HashMap<String, String>);
+
+impl Headers {
+    fn as_string(&self) -> String {
+        let mut res = String::new();
+        for (key, val) in self.0.iter() {
+            res.push_str(&format!("{key}: {val}\r\n"));
+        }
+
+        res
+    }
+
+    fn new() -> Headers {
+        Headers(HashMap::new())
+    }
+
+    fn insert(&mut self, key: String, value: String) -> Option<String> {
+        self.0.insert(key, value)
+    }
+}
+
+#[derive(Debug)]
+enum Status {
+    Ok,
+}
+
+impl Status {
+    fn to_status_num(&self) -> u32 {
+        match self {
+            Status::Ok => 200,
+        }
+    }
+
+    fn to_status_string(&self) -> &'static str {
+        match self {
+            Status::Ok => OK_200,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Response {
+    status: Status,
+    headers: Headers,
+    body: String,
+    whole: String,
+}
+
+impl Response {
+    pub fn as_bytes(&self) -> &[u8] {
+        self.whole.as_bytes()
+    }
+
+    fn as_string(&self) -> &str {
+        &self.whole
+    }
+
+    fn new(status: Status, headers: Headers, body: String) -> Response {
+        let status_str = status.to_status_string();
+        let headers_str = headers.as_string();
+        let content = &body;
+        let whole = format!("{PROTOCOL} {status_str}\r\n{headers_str}\r\n{content}\r\n\r\n");
+
+        Response {
+            status,
+            headers,
+            body,
+            whole,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Request {
+    headers: Headers,
+    path: String,
+    body: Option<String>,
+}
+
+impl Request {
+    pub fn from_stream(stream: &TcpStream) -> Request {
+        let buf_reader = BufReader::new(stream);
+        let mut http_request = buf_reader
+            .lines()
+            .map(|result| result.unwrap())
+            .take_while(|line| !line.is_empty());
+
+        let request_line = http_request.next().expect("empty request line");
+        let mut first = request_line.split(" ");
+        let _method = first.next();
+        let path = first.next().expect("path parsing failed").to_string();
+        let _protocol = first.next();
+
+        let mut headers = Headers::new();
+
+        while let Some(l) = http_request.next()
+            && !l.is_empty()
+        {
+            let mut l = l.split(":");
+            let key = l.next().expect("empty header key");
+            let value = l.next().expect("empty header value");
+
+            headers.insert(key.to_string(), value.to_string());
+        }
+
+        let body = http_request.next();
+
+        Request {
+            headers,
+            path,
+            body,
+        }
+    }
+
+    pub fn new(path: &str, headers: Headers, body: Option<String>) -> Request {
+        Request {
+            headers,
+            path: path.to_string(),
+            body,
+        }
+    }
+
+    pub fn path(&self) -> &str {
+        &self.path
     }
 }

@@ -1,0 +1,87 @@
+use std::{
+    fs,
+    path::{self, PathBuf},
+    thread,
+    time::Duration,
+};
+
+use crate::{Headers, Request, Response, Status};
+
+const STATIC_DIR: &str = "static";
+
+pub trait RouteHandler {
+    fn handle(req: &Request) -> Response;
+}
+
+pub struct IndexHandler;
+
+impl RouteHandler for IndexHandler {
+    fn handle(_req: &Request) -> Response {
+        let content = get_static_content(StaticContent::Index);
+        let content_length = content.len();
+
+        let mut headers = Headers::new();
+        headers.insert(String::from("Content-Length"), content_length.to_string());
+        headers.insert(
+            String::from("Content-Type"),
+            String::from("text/html; charset=utf-8"),
+        );
+        Response::new(Status::Ok, headers, content)
+    }
+}
+
+pub struct NotFoundHandler;
+
+impl RouteHandler for NotFoundHandler {
+    fn handle(_req: &Request) -> Response {
+        let content = get_static_content(StaticContent::NotFound);
+        let content_length = content.len();
+
+        let mut headers = Headers::new();
+        headers.insert(String::from("Content-Length"), content_length.to_string());
+        headers.insert(
+            String::from("Content-Type"),
+            String::from("text/html; charset=utf-8"),
+        );
+        Response::new(Status::Ok, headers, content)
+    }
+}
+
+pub struct SleepHandler;
+
+impl RouteHandler for SleepHandler {
+    fn handle(req: &Request) -> Response {
+        thread::sleep(Duration::from_secs(3));
+        let content = get_static_content(StaticContent::Sleep);
+        let content_length = content.len();
+
+        let mut headers = Headers::new();
+        headers.insert(String::from("Content-Length"), content_length.to_string());
+        headers.insert(
+            String::from("Content-Type"),
+            String::from("text/html; charset=utf-8"),
+        );
+        Response::new(Status::Ok, headers, content)
+    }
+}
+
+#[derive(Debug)]
+enum StaticContent {
+    Index,
+    NotFound,
+    Sleep,
+}
+
+fn get_static_content(kind: StaticContent) -> String {
+    let filepath = match kind {
+        StaticContent::Index => PathBuf::from("index.html"),
+        StaticContent::NotFound => PathBuf::from("not-found.html"),
+        StaticContent::Sleep => PathBuf::from("after-sleep.html"),
+    };
+
+    let filepath =
+        path::absolute(PathBuf::from(STATIC_DIR).join(filepath)).expect("path construction failed");
+    let filepath_str = filepath.to_str().expect("path construction failed");
+
+    fs::read_to_string(filepath_str).expect("index.html template file failed to open")
+}
