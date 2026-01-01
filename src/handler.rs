@@ -1,4 +1,5 @@
 use std::{
+    fmt::Display,
     fs,
     path::{self, PathBuf},
     thread,
@@ -8,6 +9,33 @@ use std::{
 use crate::{Headers, Request, Response, Status};
 
 const STATIC_DIR: &str = "static";
+
+#[derive(PartialEq, Eq, Hash)]
+pub enum Method {
+    GET,
+    POST,
+    PUT,
+    PATCH,
+    DELETE,
+    UPDATE,
+    WILDCARD,
+}
+
+impl Display for Method {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            Method::GET => "GET",
+            Method::POST => "POST",
+            Method::PUT => "PUT",
+            Method::PATCH => "PATCH",
+            Method::DELETE => "DELETE",
+            Method::UPDATE => "UPDATE",
+            Method::WILDCARD => "WILDCARD",
+        };
+
+        write!(f, "{s}")
+    }
+}
 
 pub trait RouteHandler {
     fn handle(req: &Request) -> Response;
