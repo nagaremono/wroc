@@ -1,35 +1,35 @@
 use std::{
     collections::HashMap,
     error::Error,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
 };
 
-const OK_200: &str = "200 OK";
-const PROTOCOL: &str = "HTTP/1.1";
+use crate::{
+    handler::{IndexHandler, NotFoundHandler, RouteHandler, SleepHandler},
+    router::Router,
+};
 
 pub mod handler;
+pub mod router;
 
-pub trait Handler {
-    fn handle(&self, conn: Connection);
-}
+const OK_200: &str = "200 OK";
+const PROTOCOL: &str = "HTTP/1.1";
+const THREAD_POOL_COUNT: usize = 4;
 
-pub struct Server<T>
-where
-    T: Handler,
-{
+pub struct Server {
     port: String,
-    handler: Option<T>,
+    router: Router,
     listener: Option<TcpListener>,
 }
 
-impl<T: Handler> Server<T> {
-    pub fn new(port: &str, handler: T) -> Server<T> {
+impl Server {
+    pub fn new(port: &str, router: Router) -> Server {
         Server {
             port: String::from(port),
-            handler: Some(handler),
+            router,
             listener: None,
         }
     }
@@ -38,13 +38,32 @@ impl<T: Handler> Server<T> {
         let listener = TcpListener::bind(format!("127.0.0.1:{}", self.port))
             .unwrap_or_else(|_| panic!("Unable to bind listener to port: {}", self.port));
 
-        self.listener = Some(listener);
+        let pool = ThreadPool::new(THREAD_POOL_COUNT);
+
+        for stream in listener.incoming() {
+            let stream = stream.expect("connection failure");
+            pool.execute(|| handle_connection(stream));
+        }
 
         Ok(())
     }
 
     pub fn port(&self) -> &str {
         &self.port
+    }
+}
+
+fn handle_connection(mut stream: TcpStream) {
+    let request = Request::from_stream(&stream);
+    let response = match request.path() {
+        "/" => IndexHandler::handle(&request),
+        "/sleep" => SleepHandler::handle(&request),
+        _ => NotFoundHandler::handle(&request),
+    };
+
+    let result = stream.write_all(response.as_bytes());
+    if let Err(error) = result {
+        panic!("error occured: {error}")
     }
 }
 
@@ -84,15 +103,6 @@ impl Worker {
             handle: Some(handle),
         }
     }
-
-    // pub fn run<F>(&self, f: F)
-    // where
-    //     F: FnOnce() + Send + 'static,
-    // {
-    //     let res = self.handle.join();
-    //
-    //     // self.handle = thread::spawn(f);
-    // }
 }
 
 pub struct ThreadPool {
