@@ -1,69 +1,50 @@
 use std::{
     collections::HashMap,
-    error::Error,
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
 };
 
-use crate::{
-    handler::{IndexHandler, NotFoundHandler, RouteHandler, SleepHandler},
-    router::Router,
-};
+use crate::{handler::Method, router::Router};
 
 pub mod handler;
 pub mod router;
 
 const OK_200: &str = "200 OK";
+const NOT_FOUND_404: &str = "404 Not Found";
 const PROTOCOL: &str = "HTTP/1.1";
 const THREAD_POOL_COUNT: usize = 4;
 
-pub struct Server {
-    port: String,
-    router: Router,
-    listener: Option<TcpListener>,
-}
+pub struct Server {}
 
 impl Server {
-    pub fn new(port: &str, router: Router) -> Server {
-        Server {
-            port: String::from(port),
-            router,
-            listener: None,
-        }
-    }
-
-    pub fn start(&mut self) -> Result<(), Box<dyn Error>> {
-        let listener = TcpListener::bind(format!("127.0.0.1:{}", self.port))
-            .unwrap_or_else(|_| panic!("Unable to bind listener to port: {}", self.port));
+    pub fn listen(port: &str, router: Router) {
+        let listener = TcpListener::bind(format!("127.0.0.1:{}", port))
+            .unwrap_or_else(|_| panic!("Unable to bind listener to port: {}", port));
 
         let pool = ThreadPool::new(THREAD_POOL_COUNT);
 
+        let r = Arc::new(router);
+
         for stream in listener.incoming() {
             let stream = stream.expect("connection failure");
-            pool.execute(|| handle_connection(stream));
+            let r = Arc::clone(&r);
+            pool.execute(move || Server::handle_connection(stream, r));
         }
-
-        Ok(())
     }
 
-    pub fn port(&self) -> &str {
-        &self.port
-    }
-}
+    fn handle_connection(mut stream: TcpStream, router: Arc<Router>) {
+        let request = Request::from_stream(&stream);
 
-fn handle_connection(mut stream: TcpStream) {
-    let request = Request::from_stream(&stream);
-    let response = match request.path() {
-        "/" => IndexHandler::handle(&request),
-        "/sleep" => SleepHandler::handle(&request),
-        _ => NotFoundHandler::handle(&request),
-    };
+        let path = request.path();
+        let handler = router.get_handler(request.method.clone(), path).unwrap();
+        let response = handler(request);
 
-    let result = stream.write_all(response.as_bytes());
-    if let Err(error) = result {
-        panic!("error occured: {error}")
+        let result = stream.write_all(response.as_bytes());
+        if let Err(error) = result {
+            panic!("error occured: {error}")
+        }
     }
 }
 
@@ -147,15 +128,18 @@ impl Drop for ThreadPool {
             println!("closing worker-{}", worker.id);
 
             if let Some(handle) = worker.handle.take() {
-                handle
-                    .join()
-                    .expect("failed to join worker back to main thread");
+                let result = handle.join();
+
+                if let Err(e) = result {
+                    // !("{e}")
+                    dbg!(e);
+                }
             }
         }
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Headers(HashMap<String, String>);
 
 impl Headers {
@@ -180,18 +164,21 @@ impl Headers {
 #[derive(Debug)]
 enum Status {
     Ok,
+    NotFound,
 }
 
 impl Status {
     fn to_status_num(&self) -> u32 {
         match self {
             Status::Ok => 200,
+            Status::NotFound => 404,
         }
     }
 
     fn to_status_string(&self) -> &'static str {
         match self {
             Status::Ok => OK_200,
+            Status::NotFound => NOT_FOUND_404,
         }
     }
 }
@@ -233,6 +220,7 @@ pub struct Request {
     headers: Headers,
     path: String,
     body: Option<String>,
+    method: Method,
 }
 
 impl Request {
@@ -245,7 +233,7 @@ impl Request {
 
         let request_line = http_request.next().expect("empty request line");
         let mut first = request_line.split(" ");
-        let _method = first.next();
+        let method = first.next().unwrap();
         let path = first.next().expect("path parsing failed").to_string();
         let _protocol = first.next();
 
@@ -267,6 +255,7 @@ impl Request {
             headers,
             path,
             body,
+            method: method.into(),
         }
     }
 
@@ -275,6 +264,7 @@ impl Request {
             headers,
             path: path.to_string(),
             body,
+            method: Method::GET,
         }
     }
 

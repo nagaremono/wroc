@@ -10,7 +10,7 @@ use crate::{Headers, Request, Response, Status};
 
 const STATIC_DIR: &str = "static";
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, Hash, Clone, Debug)]
 pub enum Method {
     GET,
     POST,
@@ -37,60 +37,59 @@ impl Display for Method {
     }
 }
 
-pub trait RouteHandler {
-    fn handle(req: &Request) -> Response;
-}
-
-pub struct IndexHandler;
-
-impl RouteHandler for IndexHandler {
-    fn handle(_req: &Request) -> Response {
-        let content = get_static_content(StaticContent::Index);
-        let content_length = content.len();
-
-        let mut headers = Headers::new();
-        headers.insert(String::from("Content-Length"), content_length.to_string());
-        headers.insert(
-            String::from("Content-Type"),
-            String::from("text/html; charset=utf-8"),
-        );
-        Response::new(Status::Ok, headers, content)
+impl From<&str> for Method {
+    fn from(value: &str) -> Self {
+        match value {
+            "GET" => Method::GET,
+            "POST" => Method::POST,
+            "PUT" => Method::PUT,
+            "PATCH" => Method::PATCH,
+            "DELETE" => Method::DELETE,
+            "UPDATE" => Method::UPDATE,
+            "WILDCARD" => Method::WILDCARD,
+            _ => Method::WILDCARD,
+        }
     }
 }
 
-pub struct NotFoundHandler;
+pub fn index(_req: Request) -> Response {
+    let content = get_static_content(StaticContent::Index);
+    let content_length = content.len();
 
-impl RouteHandler for NotFoundHandler {
-    fn handle(_req: &Request) -> Response {
-        let content = get_static_content(StaticContent::NotFound);
-        let content_length = content.len();
-
-        let mut headers = Headers::new();
-        headers.insert(String::from("Content-Length"), content_length.to_string());
-        headers.insert(
-            String::from("Content-Type"),
-            String::from("text/html; charset=utf-8"),
-        );
-        Response::new(Status::Ok, headers, content)
-    }
+    let mut headers = Headers::new();
+    headers.insert(String::from("Content-Length"), content_length.to_string());
+    headers.insert(
+        String::from("Content-Type"),
+        String::from("text/html; charset=utf-8"),
+    );
+    Response::new(Status::Ok, headers, content)
 }
 
-pub struct SleepHandler;
+pub fn not_found(_req: Request) -> Response {
+    let content = get_static_content(StaticContent::NotFound);
+    let content_length = content.len();
 
-impl RouteHandler for SleepHandler {
-    fn handle(req: &Request) -> Response {
-        thread::sleep(Duration::from_secs(3));
-        let content = get_static_content(StaticContent::Sleep);
-        let content_length = content.len();
+    let mut headers = Headers::new();
+    headers.insert(String::from("Content-Length"), content_length.to_string());
+    headers.insert(
+        String::from("Content-Type"),
+        String::from("text/html; charset=utf-8"),
+    );
+    Response::new(Status::Ok, headers, content)
+}
 
-        let mut headers = Headers::new();
-        headers.insert(String::from("Content-Length"), content_length.to_string());
-        headers.insert(
-            String::from("Content-Type"),
-            String::from("text/html; charset=utf-8"),
-        );
-        Response::new(Status::Ok, headers, content)
-    }
+pub fn sleep(_req: Request) -> Response {
+    thread::sleep(Duration::from_secs(3));
+    let content = get_static_content(StaticContent::Sleep);
+    let content_length = content.len();
+
+    let mut headers = Headers::new();
+    headers.insert(String::from("Content-Length"), content_length.to_string());
+    headers.insert(
+        String::from("Content-Type"),
+        String::from("text/html; charset=utf-8"),
+    );
+    Response::new(Status::Ok, headers, content)
 }
 
 #[derive(Debug)]

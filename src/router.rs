@@ -1,6 +1,6 @@
 use std::{collections::HashMap, error::Error, fmt::Display};
 
-use crate::{Request, Response, handler::Method};
+use crate::{Headers, Request, Response, Status, handler::Method};
 
 #[derive(Debug)]
 pub struct AddError {}
@@ -13,16 +13,18 @@ impl Display for AddError {
     }
 }
 
-type Handler = Box<dyn Fn(Request) -> Response>;
-
 struct Entry {
     _method: Method,
     _route: String,
-    handler: Handler,
+    handler: fn(Request) -> Response,
 }
 
 pub struct Router {
     entries: HashMap<String, Entry>,
+}
+
+fn not_found_handler(_req: Request) -> Response {
+    Response::new(Status::NotFound, Headers::new(), String::new())
 }
 
 impl Router {
@@ -40,7 +42,7 @@ impl Router {
         &mut self,
         method: Method,
         path: &str,
-        handler: Handler,
+        handler: fn(Request) -> Response,
     ) -> Result<(), AddError> {
         let key = Router::get_handler_key(&method, path);
         let e = Entry {
@@ -48,15 +50,21 @@ impl Router {
             _route: path.to_string(),
             handler,
         };
+
         self.entries.insert(key, e);
 
         Ok(())
     }
 
-    pub fn get_handler(&self, method: Method, path: &str) -> Option<&Handler> {
+    pub fn get_handler(&self, method: Method, path: &str) -> Option<fn(Request) -> Response> {
         let key = Router::get_handler_key(&method, path);
-        let handler = self.entries.get(&key);
+        let entry = self.entries.get(&key);
+        let handler = entry.map(|h| h.handler).unwrap_or(not_found_handler);
+        // let handler = entry.unwrap_or(not_found_handler);
 
-        handler.map(|h| &h.handler)
+        // let handler = Arc::clone(&self.entries.get(&key).unwrap()).handler;
+
+        // handler.map(|h| Some(handler))
+        Some(handler)
     }
 }
