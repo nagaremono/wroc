@@ -34,7 +34,7 @@ impl Router {
         }
     }
 
-    fn get_handler_key(method: &Method, path: &str) -> String {
+    fn get_handler_key(method: Method, path: &str) -> String {
         format!("{method}::{}", path)
     }
 
@@ -44,9 +44,9 @@ impl Router {
         path: &str,
         handler: fn(Request) -> Response,
     ) -> Result<(), AddError> {
-        let key = Router::get_handler_key(&method, path);
+        let key = Router::get_handler_key(method.clone(), path);
         let e = Entry {
-            _method: method,
+            _method: method.clone(),
             _route: path.to_string(),
             handler,
         };
@@ -57,14 +57,10 @@ impl Router {
     }
 
     pub fn get_handler(&self, method: Method, path: &str) -> Option<fn(Request) -> Response> {
-        let key = Router::get_handler_key(&method, path);
+        let key = Router::get_handler_key(method, path);
         let entry = self.entries.get(&key);
         let handler = entry.map(|h| h.handler).unwrap_or(not_found_handler);
-        // let handler = entry.unwrap_or(not_found_handler);
 
-        // let handler = Arc::clone(&self.entries.get(&key).unwrap()).handler;
-
-        // handler.map(|h| Some(handler))
         Some(handler)
     }
 }
