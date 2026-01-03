@@ -1,6 +1,9 @@
 use std::{collections::HashMap, error::Error, fmt::Display};
 
-use crate::{Headers, Request, Response, Status, handler::Method};
+use crate::{
+    Request, Response,
+    handler::{Method, not_found_handler},
+};
 
 #[derive(Debug)]
 pub struct AddError {}
@@ -21,10 +24,6 @@ struct Entry {
 
 pub struct Router {
     entries: HashMap<String, Entry>,
-}
-
-fn not_found_handler(_req: Request) -> Response {
-    Response::new(Status::NotFound, Headers::new(), String::new())
 }
 
 impl Router {

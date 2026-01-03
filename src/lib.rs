@@ -13,6 +13,7 @@ pub mod router;
 
 const OK_200: &str = "200 OK";
 const NOT_FOUND_404: &str = "404 Not Found";
+const BAD_REQUEST_400: &str = "400 Bad Request";
 const PROTOCOL: &str = "HTTP/1.1";
 const THREAD_POOL_COUNT: usize = 4;
 
@@ -36,6 +37,11 @@ impl Server {
 
     fn handle_connection(mut stream: TcpStream, router: Arc<Router>) {
         let request = Request::from_stream(&stream);
+        let Ok(request) = request else {
+            let response = Response::new(Status::BadRequest, Headers::new(), String::new());
+            let _ = stream.write_all(response.as_bytes());
+            return;
+        };
 
         let path = request.path();
         let handler = router.get_handler(request.method.clone(), path);
@@ -165,6 +171,7 @@ impl Headers {
 enum Status {
     Ok,
     NotFound,
+    BadRequest,
 }
 
 impl Status {
@@ -172,6 +179,7 @@ impl Status {
         match self {
             Status::Ok => 200,
             Status::NotFound => 404,
+            Status::BadRequest => 400,
         }
     }
 
@@ -179,6 +187,7 @@ impl Status {
         match self {
             Status::Ok => OK_200,
             Status::NotFound => NOT_FOUND_404,
+            Status::BadRequest => BAD_REQUEST_400,
         }
     }
 }
@@ -223,8 +232,12 @@ pub struct Request {
     method: Method,
 }
 
+pub enum RequestError {
+    InvalidRequest,
+}
+
 impl Request {
-    pub fn from_stream(stream: &TcpStream) -> Request {
+    pub fn from_stream(stream: &TcpStream) -> Result<Request, RequestError> {
         let buf_reader = BufReader::new(stream);
         let mut http_request = buf_reader
             .lines()
@@ -233,7 +246,9 @@ impl Request {
 
         let request_line = http_request.next().expect("empty request line");
         let mut first = request_line.split(" ");
-        let method = first.next().unwrap();
+        let Some(method) = first.next() else {
+            return Err(RequestError::InvalidRequest);
+        };
         let path = first.next().expect("path parsing failed").to_string();
         let _protocol = first.next();
 
@@ -250,13 +265,14 @@ impl Request {
         }
 
         let body = http_request.next();
-
-        Request {
+        let request = Request {
             headers,
             path,
             body,
             method: method.into(),
-        }
+        };
+
+        Ok(request)
     }
 
     pub fn new(path: &str, headers: Headers, body: Option<String>) -> Request {

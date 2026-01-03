@@ -92,6 +92,14 @@ pub fn sleep(_req: Request) -> Response {
     Response::new(Status::Ok, headers, content)
 }
 
+pub fn not_found_handler(_req: Request) -> Response {
+    Response::new(Status::NotFound, Headers::new(), String::new())
+}
+
+pub fn bad_request_handler(_req: Request) -> Response {
+    Response::new(Status::BadRequest, Headers::new(), String::new())
+}
+
 #[derive(Debug)]
 enum StaticContent {
     Index,
