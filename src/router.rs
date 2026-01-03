@@ -56,11 +56,11 @@ impl Router {
         Ok(())
     }
 
-    pub fn get_handler(&self, method: Method, path: &str) -> Option<fn(Request) -> Response> {
+    pub fn get_handler(&self, method: Method, path: &str) -> fn(Request) -> Response {
         let key = Router::get_handler_key(method, path);
         let entry = self.entries.get(&key);
         let handler = entry.map(|h| h.handler).unwrap_or(not_found_handler);
 
-        Some(handler)
+        handler
     }
 }

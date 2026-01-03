@@ -38,7 +38,7 @@ impl Server {
         let request = Request::from_stream(&stream);
 
         let path = request.path();
-        let handler = router.get_handler(request.method.clone(), path).unwrap();
+        let handler = router.get_handler(request.method.clone(), path);
         let response = handler(request);
 
         let result = stream.write_all(response.as_bytes());
